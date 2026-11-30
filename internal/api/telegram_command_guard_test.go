@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -205,6 +206,17 @@ func TestTelegramCommandsScopedToChatTenant(t *testing.T) {
 	h.send(guardAcmeChat, "/approve "+tk.ID[:8])
 	if got := h.mergedPRs(); len(got) != 1 || got[0] != 11 {
 		t.Fatalf("own tenant's chat: merged %v, want [11]; reply %q", got, h.lastReply())
+	}
+}
+
+// A /digest reply says when it was taken and that it was asked for.
+func TestTelegramDigestIsStampedOnDemand(t *testing.T) {
+	h := newCommandHarness(t)
+	h.send(guardOperatorChat, "/digest")
+
+	want := regexp.MustCompile(`^<b>Daily Digest — \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC</b> \(on demand\)\n`)
+	if r := h.lastReply(); !want.MatchString(r) {
+		t.Fatalf("/digest reply %q, want header matching %s", r, want)
 	}
 }
 

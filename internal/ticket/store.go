@@ -622,15 +622,29 @@ func (s *Store) CountPRsInWindow(ctx context.Context, hours int) (int, error) {
 	return count, err
 }
 
-// CountResolvedInWindow counts tickets resolved in the last N hours.
-func (s *Store) CountResolvedInWindow(ctx context.Context, hours int) (int, error) {
-	since := time.Now().UTC().Add(-time.Duration(hours) * time.Hour)
+// CountPRsInWindowAt counts tickets with non-empty PR URLs created in the
+// window that ends at asOf.
+func (s *Store) CountPRsInWindowAt(ctx context.Context, asOf time.Time, window time.Duration) (int, error) {
+	asOf = asOf.UTC()
 	var count int
 	query := `
 		SELECT COUNT(*) FROM tickets
-		WHERE status=? AND resolved_at > ?`
+		WHERE pr_url != '' AND created_at > ? AND created_at <= ?`
 
-	err := s.db.QueryRowContext(ctx, s.rebind(query), StatusResolved, since).Scan(&count)
+	err := s.db.QueryRowContext(ctx, s.rebind(query), asOf.Add(-window), asOf).Scan(&count)
+	return count, err
+}
+
+// CountResolvedInWindowAt counts tickets resolved in the window that ends at
+// asOf.
+func (s *Store) CountResolvedInWindowAt(ctx context.Context, asOf time.Time, window time.Duration) (int, error) {
+	asOf = asOf.UTC()
+	var count int
+	query := `
+		SELECT COUNT(*) FROM tickets
+		WHERE status=? AND resolved_at > ? AND resolved_at <= ?`
+
+	err := s.db.QueryRowContext(ctx, s.rebind(query), StatusResolved, asOf.Add(-window), asOf).Scan(&count)
 	return count, err
 }
 

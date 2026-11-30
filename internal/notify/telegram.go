@@ -249,13 +249,49 @@ func (tg *Telegram) SendTicketDetail(t *ticket.Ticket) error {
 	return tg.doSendTo(tg.chatIDFor(t.Tenant), sb.String())
 }
 
-// SendDailyDigest sends a morning summary of ticket and PR activity.
-func (tg *Telegram) SendDailyDigest(open []*ticket.Ticket, resolved24h, prsMerged24h int) error {
+// DigestSource says what asked for a digest, so that a reply to /digest is not
+// read as the scheduled one.
+type DigestSource string
+
+const (
+	DigestScheduled DigestSource = "scheduled"
+	DigestOnDemand  DigestSource = "on demand"
+)
+
+// DigestWindow is how far back from asOf the digest counters look.
+const DigestWindow = 24 * time.Hour
+
+const digestTimeLayout = "2006-01-02 15:04 UTC"
+
+// DigestCount turns a counter read into a digest value. A failed read yields
+// nil, which renders as "unknown" so it cannot pass for an observed zero.
+func DigestCount(n int, err error) *int {
+	if err != nil {
+		slog.Warn("daily digest: counter read failed", "error", err)
+		return nil
+	}
+	return &n
+}
+
+func digestValue(n *int) string {
+	if n == nil {
+		return "unknown"
+	}
+	return strconv.Itoa(*n)
+}
+
+// SendDailyDigest sends a summary of ticket and PR activity. asOf is the
+// instant the snapshot was taken; the counters cover DigestWindow up to it.
+// A nil counter means it could not be read.
+func (tg *Telegram) SendDailyDigest(asOf time.Time, source DigestSource, open []*ticket.Ticket, resolved, prsMerged *int) error {
+	asOf = asOf.UTC()
+	since := asOf.Add(-DigestWindow).Format(digestTimeLayout)
+
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "<b>Daily Digest</b>\n\n")
+	fmt.Fprintf(&sb, "<b>Daily Digest — %s</b> (%s)\n\n", asOf.Format(digestTimeLayout), source)
 	fmt.Fprintf(&sb, "Open incidents: <b>%d</b>\n", len(open))
-	fmt.Fprintf(&sb, "Resolved (24h): <b>%d</b>\n", resolved24h)
-	fmt.Fprintf(&sb, "PRs merged (24h): <b>%d</b>\n", prsMerged24h)
+	fmt.Fprintf(&sb, "Resolved (since %s): <b>%s</b>\n", since, digestValue(resolved))
+	fmt.Fprintf(&sb, "PRs merged (since %s): <b>%s</b>\n", since, digestValue(prsMerged))
 
 	critical := 0
 	for _, t := range open {

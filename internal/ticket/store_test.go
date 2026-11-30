@@ -404,6 +404,70 @@ func TestStoreCountPRsInWindow(t *testing.T) {
 	}
 }
 
+// The digest counters cover (asOf-window, asOf]: nothing newer than asOf and
+// nothing older than the window.
+func TestStoreCountsInWindowAt(t *testing.T) {
+	store := newTestStore(t)
+
+	tk := &Ticket{Source: SourcePolling, Type: TypePodCrashloop, Tenant: "t", Service: "s", Status: StatusOpen, PRURL: "https://github.com/mctlhq/mctl-gitops/pull/1"}
+	before := time.Now().UTC().Add(-time.Minute)
+	if err := store.Create(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := store.ResolveByID(ctx, tk.ID); err != nil || !ok {
+		t.Fatalf("resolve: ok=%v err=%v", ok, err)
+	}
+	after := time.Now().UTC().Add(time.Minute)
+
+	for _, tc := range []struct {
+		name string
+		asOf time.Time
+		want int
+	}{
+		{"inside the window", after, 1},
+		{"after asOf", before, 0},
+		{"older than the window", after.Add(2 * time.Hour), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resolved, err := store.CountResolvedInWindowAt(ctx, tc.asOf, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prs, err := store.CountPRsInWindowAt(ctx, tc.asOf, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resolved != tc.want || prs != tc.want {
+				t.Errorf("resolved=%d prs=%d, want %d", resolved, prs, tc.want)
+			}
+		})
+	}
+
+	// Both bounds, to the stored instant: asOf itself is counted, the start of
+	// the window is not.
+	got, err := store.Get(ctx, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		count func(context.Context, time.Time, time.Duration) (int, error)
+		at    time.Time
+	}{
+		{"resolved", store.CountResolvedInWindowAt, *got.ResolvedAt},
+		{"prs", store.CountPRsInWindowAt, got.CreatedAt},
+	} {
+		t.Run(tc.name+" bounds", func(t *testing.T) {
+			if n, err := tc.count(ctx, tc.at, time.Hour); err != nil || n != 1 {
+				t.Errorf("at asOf: n=%d err=%v, want 1", n, err)
+			}
+			if n, err := tc.count(ctx, tc.at.Add(time.Hour), time.Hour); err != nil || n != 0 {
+				t.Errorf("at the window start: n=%d err=%v, want 0", n, err)
+			}
+		})
+	}
+}
+
 func TestListByFiltersSurviveTableCap(t *testing.T) {
 	// Regression: SQL-side filtering must happen BEFORE LIMIT, otherwise
 	// a narrow query (e.g. tenant=X AND service=Y) silently drops matches

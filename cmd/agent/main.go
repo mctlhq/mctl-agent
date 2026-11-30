@@ -344,14 +344,15 @@ func runDailyDigest(ctx context.Context, store *ticket.Store, tg *notify.Telegra
 }
 
 func sendDigest(ctx context.Context, store *ticket.Store, tg *notify.Telegram) {
+	asOf := time.Now().UTC()
 	open, err := store.ListOpen(ctx)
 	if err != nil {
 		slog.Error("daily digest: failed to list open tickets", "error", err)
 		return
 	}
-	resolved, _ := store.CountResolvedInWindow(ctx, 24)
-	prs, _ := store.CountPRsInWindow(ctx, 24)
-	if err := tg.SendDailyDigest(open, resolved, prs); err != nil {
+	resolved := notify.DigestCount(store.CountResolvedInWindowAt(ctx, asOf, notify.DigestWindow))
+	prs := notify.DigestCount(store.CountPRsInWindowAt(ctx, asOf, notify.DigestWindow))
+	if err := tg.SendDailyDigest(asOf, notify.DigestScheduled, open, resolved, prs); err != nil {
 		slog.Error("daily digest: failed to send", "error", err)
 	}
 }
