@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.11.0](https://github.com/mctlhq/mctl-agent/compare/2.10.1...2.11.0) (2026-11-30)
+
+
+### Features
+
+* **notify:** show as-of time and source in the daily digest ([652ceb9](https://github.com/mctlhq/mctl-agent/commit/652ceb9eaebe2752811c4070a67ced83386fd714))
+* **notify:** show as-of time and source in the daily digest ([a5483f4](https://github.com/mctlhq/mctl-agent/commit/a5483f46d0bce513d57d74b1a6c7cb26ca15066a)), closes [#221](https://github.com/mctlhq/mctl-agent/issues/221)
+
 ## [2.10.1](https://github.com/mctlhq/mctl-agent/compare/2.10.0...2.10.1) (2026-11-24)
 
 
