@@ -17,17 +17,54 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mctlhq/mctl-agent/internal/notify"
 	"github.com/mctlhq/mctl-agent/internal/ticket"
 )
+
+// The 09:00 digest says when it was taken and that it was the scheduled one.
+func TestSendDigestIsStampedScheduled(t *testing.T) {
+	store, err := ticket.NewStore(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	sent := make(chan string, 1)
+	bot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&msg)
+		sent <- msg.Text
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(bot.Close)
+
+	sendDigest(context.Background(), store, notify.NewTelegram("token", "1", nil).WithAPIBase(bot.URL))
+
+	want := regexp.MustCompile(`^<b>Daily Digest — \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC</b> \(scheduled\)\n`)
+	select {
+	case got := <-sent:
+		if !want.MatchString(got) {
+			t.Fatalf("digest %q, want header matching %s", got, want)
+		}
+	default:
+		t.Fatal("no digest was sent")
+	}
+}
 
 // captureWarnUnsetAuthTokens redirects the default slog logger to a buffer
 // for the duration of the call, restoring the previous default on return, so

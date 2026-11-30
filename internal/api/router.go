@@ -363,14 +363,15 @@ func handleTelegramCommand(ctx context.Context, cmd *notify.TelegramCommand, opt
 		_ = opts.Telegram.SendText("Pipeline resumed.")
 
 	case "digest":
+		asOf := time.Now().UTC()
 		open, err := opts.Store.ListOpen(ctx)
 		if err != nil {
 			_ = opts.Telegram.SendText("Failed to load tickets: " + err.Error())
 			return
 		}
-		resolved, _ := opts.Store.CountResolvedInWindow(ctx, 24)
-		prs, _ := opts.Store.CountPRsInWindow(ctx, 24)
-		_ = opts.Telegram.SendDailyDigest(open, resolved, prs)
+		resolved := notify.DigestCount(opts.Store.CountResolvedInWindowAt(ctx, asOf, notify.DigestWindow))
+		prs := notify.DigestCount(opts.Store.CountPRsInWindowAt(ctx, asOf, notify.DigestWindow))
+		_ = opts.Telegram.SendDailyDigest(asOf, notify.DigestOnDemand, open, resolved, prs)
 	}
 }
 
