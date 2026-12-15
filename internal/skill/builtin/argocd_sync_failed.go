@@ -28,8 +28,8 @@ import (
 // app status `message` field (mctlclient.ArgoStatus.Message):
 //
 //   - CRD storedVersion conflict left over from a chart major-version
-//     revert (e.g. ESO 2.x → 0.10.x). Recovery is documented in
-//     ~/.claude/projects/.../memory/reference_eso_storedversion_recovery.md.
+//     revert (e.g. ESO 2.x → 0.10.x). Recovery is documented in the
+//     platform runbook for ESO storedVersions recovery.
 //   - "request to convert CR from an invalid group/version" — managedFields
 //     poisoning from the same class of incident.
 //
@@ -104,7 +104,7 @@ func (s *ArgoCDSyncFailedSkill) Diagnose(_ context.Context, _ *ticket.Ticket, ev
 				"2) `kubectl get <crd> -A -o yaml | kubectl replace -f -` to rewrite storage version. " +
 				"3) `kubectl patch crd <name> --subresource=status --type=merge -p '{\"status\":{\"storedVersions\":[\"<current-storage>\"]}}'`. " +
 				"4) Re-sync the ArgoCD app. " +
-				"Full drill: ~/.claude/projects/-Users-dmitriimashkov-PycharmProjects-mctlhq/memory/reference_eso_storedversion_recovery.md",
+				"Full drill: the platform runbook for ESO storedVersions recovery.",
 			Confidence: ticket.ConfidenceHigh,
 			Fixable:    false,
 			SkillName:  s.Name(),
@@ -119,7 +119,7 @@ func (s *ArgoCDSyncFailedSkill) Diagnose(_ context.Context, _ *ticket.Ticket, ev
 				"4) Resume autosync — chart-managed CRD shape returns. " +
 				"5) `kubectl rollout restart deployment argocd-redis -n argocd` if app health stays stuck on a stale lastTransitionTime. " +
 				"DO NOT trigger sync on parent apps while the temp CRD is active — that distributes the v1 markers to all CRs of the kind. " +
-				"Full drill: ~/.claude/projects/-Users-dmitriimashkov-PycharmProjects-mctlhq/memory/reference_eso_storedversion_recovery.md",
+				"Full drill: the platform runbook for ESO storedVersions recovery.",
 			Confidence: ticket.ConfidenceHigh,
 			Fixable:    false,
 			SkillName:  s.Name(),

@@ -170,8 +170,8 @@ func TestEscapeHTML(t *testing.T) {
 }
 
 func TestCommandChatAllowed(t *testing.T) {
-	tg := NewTelegram("token", "210408407", map[string]string{"labs": "999"})
-	if !tg.CommandChatAllowed(210408407) {
+	tg := NewTelegram("token", "100000001", map[string]string{"labs": "999"})
+	if !tg.CommandChatAllowed(100000001) {
 		t.Fatal("default chat should be allowed")
 	}
 	if !tg.CommandChatAllowed(999) {

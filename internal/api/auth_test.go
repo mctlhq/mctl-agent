@@ -88,7 +88,7 @@ func TestAlertWebhookRequiresBearerWhenConfigured(t *testing.T) {
 func TestTelegramWebhookSecretAndChatAllowlist(t *testing.T) {
 	store := newTestStore(t)
 	pipe := newTestPipeline(t, store)
-	tg := notify.NewTelegram("token", "210408407", nil)
+	tg := notify.NewTelegram("token", "100000001", nil)
 	router := NewRouter(Options{
 		Store:                 store,
 		Pipeline:              pipe,
@@ -115,7 +115,7 @@ func TestTelegramWebhookSecretAndChatAllowlist(t *testing.T) {
 		t.Fatalf("foreign chat should be ignored with 200: status=%d", w.Code)
 	}
 
-	allowed := []byte(`{"message":{"text":"/status","chat":{"id":210408407}}}`)
+	allowed := []byte(`{"message":{"text":"/status","chat":{"id":100000001}}}`)
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/telegram", bytes.NewReader(allowed))
 	req.Header.Set("X-Telegram-Bot-Api-Secret-Token", "tg-secret")
 	w = httptest.NewRecorder()
@@ -163,7 +163,7 @@ func TestTelegramFailClosedWithoutChatAllowlist(t *testing.T) {
 func TestTelegramFailClosedWithoutWebhookSecret(t *testing.T) {
 	store := newTestStore(t)
 	pipe := newTestPipeline(t, store)
-	tg := notify.NewTelegram("token", "210408407", nil)
+	tg := notify.NewTelegram("token", "100000001", nil)
 	router := NewRouter(Options{
 		Store:    store,
 		Pipeline: pipe,
@@ -173,7 +173,7 @@ func TestTelegramFailClosedWithoutWebhookSecret(t *testing.T) {
 		},
 	})
 
-	body := []byte(`{"message":{"text":"/pause","chat":{"id":210408407}}}`)
+	body := []byte(`{"message":{"text":"/pause","chat":{"id":100000001}}}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/telegram", bytes.NewReader(body))
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
