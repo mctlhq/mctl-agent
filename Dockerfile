@@ -1,7 +1,7 @@
 # Digest resolved 2026-10-23 via Docker Registry HTTP API v2 manifest list
 # lookup against registry-1.docker.io for golang:1.26.10-alpine (matches the
 # go 1.26.10 directive in go.mod).
-FROM golang:1.27.3-alpine@sha256:b8c9b82affbbb82a020bbcf998dad2ba9516944ac7e883524642a481a9505e9c AS builder
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 WORKDIR /app
 
