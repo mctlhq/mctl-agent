@@ -15,6 +15,8 @@
 package metrics
 
 import (
+	"sync"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -79,14 +81,68 @@ var AMRequestDuration = promauto.NewHistogramVec(
 	[]string{"outcome"},
 )
 
-// OpenTickets is a gauge of non-terminal tickets by status and source.
-var OpenTickets = promauto.NewGaugeVec(
-	prometheus.GaugeOpts{
-		Name: "mctl_agent_open_tickets",
-		Help: "Non-terminal tickets by status and source.",
-	},
-	[]string{"status", "source"},
-)
+// OpenTicketsKey is one (status, source) series of OpenTickets.
+type OpenTicketsKey struct {
+	Status string
+	Source string
+}
+
+// OpenTicketsCollector exports mctl_agent_open_tickets, a gauge of
+// non-terminal tickets by status and source, from a snapshot that Replace
+// swaps in one step. A scrape therefore sees either the whole previous poll
+// or the whole new one: never an empty family and never a series at a
+// transient 0, which a GaugeVec cannot promise (Reset() empties it, and a
+// new child exists at 0 before Set runs).
+type OpenTicketsCollector struct {
+	desc   *prometheus.Desc
+	mu     sync.RWMutex
+	values map[OpenTicketsKey]float64
+}
+
+// Describe implements prometheus.Collector.
+func (c *OpenTicketsCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.desc }
+
+// Collect implements prometheus.Collector.
+func (c *OpenTicketsCollector) Collect(ch chan<- prometheus.Metric) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for k, v := range c.values {
+		ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, v, k.Status, k.Source)
+	}
+}
+
+// Replace makes values the exported series, dropping any series not in it.
+// The map is copied.
+func (c *OpenTicketsCollector) Replace(values map[OpenTicketsKey]float64) {
+	next := make(map[OpenTicketsKey]float64, len(values))
+	for k, v := range values {
+		next[k] = v
+	}
+	c.mu.Lock()
+	c.values = next
+	c.mu.Unlock()
+}
+
+// Value returns the exported value of one series and whether it exists.
+func (c *OpenTicketsCollector) Value(status, source string) (float64, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	v, ok := c.values[OpenTicketsKey{Status: status, Source: source}]
+	return v, ok
+}
+
+// OpenTickets is the gauge of non-terminal tickets by status and source.
+var OpenTickets = &OpenTicketsCollector{
+	desc: prometheus.NewDesc(
+		"mctl_agent_open_tickets",
+		"Non-terminal tickets by status and source.",
+		[]string{"status", "source"}, nil,
+	),
+}
+
+func init() {
+	prometheus.MustRegister(OpenTickets)
+}
 
 // LLMTokens counts tokens reported by the model provider per call
 // (mctlhq/mctl-agent#38), for cost attribution across skills. Labels are all

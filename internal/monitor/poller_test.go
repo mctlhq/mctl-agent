@@ -1153,15 +1153,15 @@ func TestPollerUpdatesOpenTicketsGauge(t *testing.T) {
 
 	p.poll(ctx)
 
-	openGauge := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(ticket.StatusOpen, ticket.SourceAlertManager))
+	openGauge := openTicketsValue(ticket.StatusOpen, ticket.SourceAlertManager)
 	if openGauge != 2 {
 		t.Errorf("OpenTickets{open, alertmanager} = %f, want 2", openGauge)
 	}
-	analyzingGauge := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(ticket.StatusAnalyzing, ticket.SourceAlertManager))
+	analyzingGauge := openTicketsValue(ticket.StatusAnalyzing, ticket.SourceAlertManager)
 	if analyzingGauge != 1 {
 		t.Errorf("OpenTickets{analyzing, alertmanager} = %f, want 1", analyzingGauge)
 	}
-	resolvedGauge := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(ticket.StatusResolved, ticket.SourceAlertManager))
+	resolvedGauge := openTicketsValue(ticket.StatusResolved, ticket.SourceAlertManager)
 	if resolvedGauge != 0 {
 		t.Errorf("OpenTickets{resolved, alertmanager} = %f, want 0 (terminal tickets must be excluded)", resolvedGauge)
 	}
@@ -1182,32 +1182,32 @@ func TestPollerOpenTicketsGaugeZeroWhenNoTickets(t *testing.T) {
 	p := NewPoller(client, store, nil)
 	p.AMReconcileEnabled = false
 
-	resetOpenTicketsGauge(t)
 	// A stale value from an earlier cycle must not survive.
-	metrics.OpenTickets.WithLabelValues(ticket.StatusOpen, ticket.SourceAlertManager).Set(3)
+	metrics.OpenTickets.Replace(map[metrics.OpenTicketsKey]float64{
+		{Status: ticket.StatusOpen, Source: ticket.SourceAlertManager}: 3,
+	})
 
 	p.poll(ctx)
 
 	if n := testutil.CollectAndCount(metrics.OpenTickets); n != len(openTicketStatuses)*len(ticketSources) {
 		t.Errorf("OpenTickets series = %d, want %d (one per known status and source)", n, len(openTicketStatuses)*len(ticketSources))
 	}
-	if v := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(ticket.StatusOpen, ticket.SourceAlertManager)); v != 0 {
+	if v := openTicketsValue(ticket.StatusOpen, ticket.SourceAlertManager); v != 0 {
 		t.Errorf("OpenTickets{open, alertmanager} = %f, want 0", v)
 	}
 }
 
 // TestSetOpenTicketsGaugeDropsUnknownPairs checks that a pair outside the
-// known status and source lists is exported while it has tickets and deleted
-// once it has none, without a Reset() of the whole family.
+// known status and source lists is exported while it has tickets and dropped
+// once it has none.
 func TestSetOpenTicketsGaugeDropsUnknownPairs(t *testing.T) {
-	resetOpenTicketsGauge(t)
 	odd := ticket.StatusSourcePair{Status: "weird", Source: "elsewhere"}
 	setOpenTicketsGauge(map[ticket.StatusSourcePair]int{odd: 2})
 	known := len(openTicketStatuses) * len(ticketSources)
 	if n := testutil.CollectAndCount(metrics.OpenTickets); n != known+1 {
 		t.Fatalf("OpenTickets series = %d, want %d", n, known+1)
 	}
-	if v := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(odd.Status, odd.Source)); v != 2 {
+	if v := openTicketsValue(odd.Status, odd.Source); v != 2 {
 		t.Errorf("OpenTickets{weird, elsewhere} = %f, want 2", v)
 	}
 
@@ -1217,15 +1217,11 @@ func TestSetOpenTicketsGaugeDropsUnknownPairs(t *testing.T) {
 	}
 }
 
-// resetOpenTicketsGauge clears the process-wide OpenTickets gauge and the
-// record of published pairs, since other tests in this package create series
-// on it (testutil.ToFloat64 on WithLabelValues adds one).
-func resetOpenTicketsGauge(t *testing.T) {
-	t.Helper()
-	publishedOpenTicketsMu.Lock()
-	defer publishedOpenTicketsMu.Unlock()
-	metrics.OpenTickets.Reset()
-	publishedOpenTickets = map[ticket.StatusSourcePair]bool{}
+// openTicketsValue returns the exported OpenTickets value for one series,
+// 0 when the series is not exported.
+func openTicketsValue(status, source string) float64 {
+	v, _ := metrics.OpenTickets.Value(status, source)
+	return v
 }
 
 // resolveCapture is an httptest server standing in for mctl-api. It records the

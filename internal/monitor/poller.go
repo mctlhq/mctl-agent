@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mctlhq/mctl-agent/internal/mctlclient"
@@ -190,51 +189,24 @@ var ticketSources = []string{
 	ticket.SourceManual,
 }
 
-// publishedOpenTickets holds the (status, source) pairs written to the
-// OpenTickets gauge by the last setOpenTicketsGauge call, so pairs that drop
-// out can be deleted without a Reset(). Only the poll loop calls
-// setOpenTicketsGauge; the mutex keeps it safe if that ever changes.
-var (
-	publishedOpenTicketsMu sync.Mutex
-	publishedOpenTickets   = map[ticket.StatusSourcePair]bool{}
-)
-
 // setOpenTicketsGauge publishes the breakdown. Every known (status, source)
-// pair is written, at 0 when it has no tickets, so the gauge family never
+// pair is exported, at 0 when it has no tickets, so the gauge family never
 // disappears when the agent has no open tickets. Before this, Reset() with an
 // empty breakdown left no series at all, and MctlAgentMetricsAbsent fired 30
-// minutes after the last open ticket closed (Dec 14 and Dec 18 2026).
-//
-// The final value of each series is computed first and written once, with no
-// Reset(), so a concurrent scrape never sees an empty family or a transient 0
-// for a pair that has tickets. A pair outside the known lists that has no
-// tickets any more is deleted.
+// minutes after the last open ticket closed (Dec 14 and Dec 18 2026). The
+// whole snapshot is swapped in at once, so a concurrent scrape sees no
+// intermediate state.
 func setOpenTicketsGauge(breakdown map[ticket.StatusSourcePair]int) {
-	want := make(map[ticket.StatusSourcePair]int, len(openTicketStatuses)*len(ticketSources)+len(breakdown))
+	values := make(map[metrics.OpenTicketsKey]float64, len(openTicketStatuses)*len(ticketSources)+len(breakdown))
 	for _, status := range openTicketStatuses {
 		for _, source := range ticketSources {
-			want[ticket.StatusSourcePair{Status: status, Source: source}] = 0
+			values[metrics.OpenTicketsKey{Status: status, Source: source}] = 0
 		}
 	}
 	for k, v := range breakdown {
-		want[k] = v
+		values[metrics.OpenTicketsKey{Status: k.Status, Source: k.Source}] = float64(v)
 	}
-
-	publishedOpenTicketsMu.Lock()
-	defer publishedOpenTicketsMu.Unlock()
-	for k, v := range want {
-		metrics.OpenTickets.WithLabelValues(k.Status, k.Source).Set(float64(v))
-	}
-	for k := range publishedOpenTickets {
-		if _, ok := want[k]; !ok {
-			metrics.OpenTickets.DeleteLabelValues(k.Status, k.Source)
-		}
-	}
-	published := make(map[ticket.StatusSourcePair]bool, len(want))
-	for k := range want {
-		published[k] = true
-	}
-	publishedOpenTickets = published
+	metrics.OpenTickets.Replace(values)
 }
 
 // pollDegraded scans all services for ArgoCD Degraded/Missing health,
