@@ -1182,6 +1182,7 @@ func TestPollerOpenTicketsGaugeZeroWhenNoTickets(t *testing.T) {
 	p := NewPoller(client, store, nil)
 	p.AMReconcileEnabled = false
 
+	resetOpenTicketsGauge(t)
 	// A stale value from an earlier cycle must not survive.
 	metrics.OpenTickets.WithLabelValues(ticket.StatusOpen, ticket.SourceAlertManager).Set(3)
 
@@ -1193,6 +1194,38 @@ func TestPollerOpenTicketsGaugeZeroWhenNoTickets(t *testing.T) {
 	if v := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(ticket.StatusOpen, ticket.SourceAlertManager)); v != 0 {
 		t.Errorf("OpenTickets{open, alertmanager} = %f, want 0", v)
 	}
+}
+
+// TestSetOpenTicketsGaugeDropsUnknownPairs checks that a pair outside the
+// known status and source lists is exported while it has tickets and deleted
+// once it has none, without a Reset() of the whole family.
+func TestSetOpenTicketsGaugeDropsUnknownPairs(t *testing.T) {
+	resetOpenTicketsGauge(t)
+	odd := ticket.StatusSourcePair{Status: "weird", Source: "elsewhere"}
+	setOpenTicketsGauge(map[ticket.StatusSourcePair]int{odd: 2})
+	known := len(openTicketStatuses) * len(ticketSources)
+	if n := testutil.CollectAndCount(metrics.OpenTickets); n != known+1 {
+		t.Fatalf("OpenTickets series = %d, want %d", n, known+1)
+	}
+	if v := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(odd.Status, odd.Source)); v != 2 {
+		t.Errorf("OpenTickets{weird, elsewhere} = %f, want 2", v)
+	}
+
+	setOpenTicketsGauge(nil)
+	if n := testutil.CollectAndCount(metrics.OpenTickets); n != known {
+		t.Errorf("OpenTickets series = %d, want %d after the unknown pair emptied", n, known)
+	}
+}
+
+// resetOpenTicketsGauge clears the process-wide OpenTickets gauge and the
+// record of published pairs, since other tests in this package create series
+// on it (testutil.ToFloat64 on WithLabelValues adds one).
+func resetOpenTicketsGauge(t *testing.T) {
+	t.Helper()
+	publishedOpenTicketsMu.Lock()
+	defer publishedOpenTicketsMu.Unlock()
+	metrics.OpenTickets.Reset()
+	publishedOpenTickets = map[ticket.StatusSourcePair]bool{}
 }
 
 // resolveCapture is an httptest server standing in for mctl-api. It records the
