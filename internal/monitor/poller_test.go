@@ -1167,6 +1167,34 @@ func TestPollerUpdatesOpenTicketsGauge(t *testing.T) {
 	}
 }
 
+// TestPollerOpenTicketsGaugeZeroWhenNoTickets pins that the gauge family is
+// still exported, at 0, when there are no open tickets. An empty family made
+// absent(mctl_agent_open_tickets) true and fired MctlAgentMetricsAbsent.
+func TestPollerOpenTicketsGaugeZeroWhenNoTickets(t *testing.T) {
+	mctlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer mctlSrv.Close()
+
+	store := newTestStore(t)
+	client := mctlclient.NewClient(mctlSrv.URL, "")
+	p := NewPoller(client, store, nil)
+	p.AMReconcileEnabled = false
+
+	// A stale value from an earlier cycle must not survive.
+	metrics.OpenTickets.WithLabelValues(ticket.StatusOpen, ticket.SourceAlertManager).Set(3)
+
+	p.poll(ctx)
+
+	if n := testutil.CollectAndCount(metrics.OpenTickets); n != len(openTicketStatuses)*len(ticketSources) {
+		t.Errorf("OpenTickets series = %d, want %d (one per known status and source)", n, len(openTicketStatuses)*len(ticketSources))
+	}
+	if v := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(ticket.StatusOpen, ticket.SourceAlertManager)); v != 0 {
+		t.Errorf("OpenTickets{open, alertmanager} = %f, want 0", v)
+	}
+}
+
 // resolveCapture is an httptest server standing in for mctl-api. It records the
 // incident IDs received on POST /api/v1/incidents/{id}/resolve so tests can
 // assert the poller propagated a local resolution (propagateResolve fans out
