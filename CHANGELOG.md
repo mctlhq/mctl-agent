@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.11.0](https://github.com/mctlhq/mctl-agent/compare/2.10.1...2.11.0) (2026-12-31)
+
+
+### Features
+
+* **notify:** show as-of time and source in the daily digest ([652ceb9](https://github.com/mctlhq/mctl-agent/commit/652ceb9eaebe2752811c4070a67ced83386fd714))
+* **notify:** show as-of time and source in the daily digest ([a5483f4](https://github.com/mctlhq/mctl-agent/commit/a5483f46d0bce513d57d74b1a6c7cb26ca15066a)), refs [#221](https://github.com/mctlhq/mctl-agent/issues/221)
+
+
+### Bug Fixes
+
+* **deps:** Go 1.26.12 and x/net 0.64.0 for govulncheck findings ([b2c22ff](https://github.com/mctlhq/mctl-agent/commit/b2c22ff3e38e535256e0c74e988e45404690f660))
+* **deps:** Go 1.26.12 and x/net 0.64.0 for govulncheck findings ([73f11cd](https://github.com/mctlhq/mctl-agent/commit/73f11cd6d83b218ae18bcad834fe824692d720fc))
+
 ## [2.10.1](https://github.com/mctlhq/mctl-agent/compare/2.10.0...2.10.1) (2026-11-24)
 
 
