@@ -164,13 +164,49 @@ func (p *Poller) poll(ctx context.Context) {
 	p.pruneOrphans(ctx, state)
 	p.reconcileWithAlertManager(ctx)
 	if breakdown, err := p.store.OpenTicketBreakdown(ctx); err == nil {
-		metrics.OpenTickets.Reset()
-		for k, v := range breakdown {
-			metrics.OpenTickets.WithLabelValues(k.Status, k.Source).Set(float64(v))
-		}
+		setOpenTicketsGauge(breakdown)
 	} else {
 		slog.Warn("poller: open-ticket breakdown failed", "err", err)
 	}
+}
+
+// openTicketStatuses are the statuses OpenTicketBreakdown counts: every
+// status except the terminal resolved and suppressed.
+var openTicketStatuses = []string{
+	ticket.StatusOpen,
+	ticket.StatusAnalyzing,
+	ticket.StatusEscalated,
+	ticket.StatusFixProposed,
+	ticket.StatusFixApplied,
+}
+
+// ticketSources are all known ticket sources.
+var ticketSources = []string{
+	ticket.SourceAlertManager,
+	ticket.SourcePolling,
+	ticket.SourceGitHub,
+	ticket.SourceGitHubWebhook,
+	ticket.SourceManual,
+}
+
+// setOpenTicketsGauge publishes the breakdown. Every known (status, source)
+// pair is exported, at 0 when it has no tickets, so the gauge family never
+// disappears when the agent has no open tickets. Before this, Reset() with an
+// empty breakdown left no series at all, and MctlAgentMetricsAbsent fired 30
+// minutes after the last open ticket closed (Dec 14 and Dec 18 2026). The
+// whole snapshot is swapped in at once, so a concurrent scrape sees no
+// intermediate state.
+func setOpenTicketsGauge(breakdown map[ticket.StatusSourcePair]int) {
+	values := make(map[metrics.OpenTicketsKey]float64, len(openTicketStatuses)*len(ticketSources)+len(breakdown))
+	for _, status := range openTicketStatuses {
+		for _, source := range ticketSources {
+			values[metrics.OpenTicketsKey{Status: status, Source: source}] = 0
+		}
+	}
+	for k, v := range breakdown {
+		values[metrics.OpenTicketsKey{Status: k.Status, Source: k.Source}] = float64(v)
+	}
+	metrics.OpenTickets.Replace(values)
 }
 
 // pollDegraded scans all services for ArgoCD Degraded/Missing health,

@@ -1153,18 +1153,75 @@ func TestPollerUpdatesOpenTicketsGauge(t *testing.T) {
 
 	p.poll(ctx)
 
-	openGauge := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(ticket.StatusOpen, ticket.SourceAlertManager))
+	openGauge := openTicketsValue(ticket.StatusOpen, ticket.SourceAlertManager)
 	if openGauge != 2 {
 		t.Errorf("OpenTickets{open, alertmanager} = %f, want 2", openGauge)
 	}
-	analyzingGauge := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(ticket.StatusAnalyzing, ticket.SourceAlertManager))
+	analyzingGauge := openTicketsValue(ticket.StatusAnalyzing, ticket.SourceAlertManager)
 	if analyzingGauge != 1 {
 		t.Errorf("OpenTickets{analyzing, alertmanager} = %f, want 1", analyzingGauge)
 	}
-	resolvedGauge := testutil.ToFloat64(metrics.OpenTickets.WithLabelValues(ticket.StatusResolved, ticket.SourceAlertManager))
+	resolvedGauge := openTicketsValue(ticket.StatusResolved, ticket.SourceAlertManager)
 	if resolvedGauge != 0 {
 		t.Errorf("OpenTickets{resolved, alertmanager} = %f, want 0 (terminal tickets must be excluded)", resolvedGauge)
 	}
+}
+
+// TestPollerOpenTicketsGaugeZeroWhenNoTickets pins that the gauge family is
+// still exported, at 0, when there are no open tickets. An empty family made
+// absent(mctl_agent_open_tickets) true and fired MctlAgentMetricsAbsent.
+func TestPollerOpenTicketsGaugeZeroWhenNoTickets(t *testing.T) {
+	mctlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer mctlSrv.Close()
+
+	store := newTestStore(t)
+	client := mctlclient.NewClient(mctlSrv.URL, "")
+	p := NewPoller(client, store, nil)
+	p.AMReconcileEnabled = false
+
+	// A stale value from an earlier cycle must not survive.
+	metrics.OpenTickets.Replace(map[metrics.OpenTicketsKey]float64{
+		{Status: ticket.StatusOpen, Source: ticket.SourceAlertManager}: 3,
+	})
+
+	p.poll(ctx)
+
+	if n := testutil.CollectAndCount(metrics.OpenTickets); n != len(openTicketStatuses)*len(ticketSources) {
+		t.Errorf("OpenTickets series = %d, want %d (one per known status and source)", n, len(openTicketStatuses)*len(ticketSources))
+	}
+	if v := openTicketsValue(ticket.StatusOpen, ticket.SourceAlertManager); v != 0 {
+		t.Errorf("OpenTickets{open, alertmanager} = %f, want 0", v)
+	}
+}
+
+// TestSetOpenTicketsGaugeDropsUnknownPairs checks that a pair outside the
+// known status and source lists is exported while it has tickets and dropped
+// once it has none.
+func TestSetOpenTicketsGaugeDropsUnknownPairs(t *testing.T) {
+	odd := ticket.StatusSourcePair{Status: "weird", Source: "elsewhere"}
+	setOpenTicketsGauge(map[ticket.StatusSourcePair]int{odd: 2})
+	known := len(openTicketStatuses) * len(ticketSources)
+	if n := testutil.CollectAndCount(metrics.OpenTickets); n != known+1 {
+		t.Fatalf("OpenTickets series = %d, want %d", n, known+1)
+	}
+	if v := openTicketsValue(odd.Status, odd.Source); v != 2 {
+		t.Errorf("OpenTickets{weird, elsewhere} = %f, want 2", v)
+	}
+
+	setOpenTicketsGauge(nil)
+	if n := testutil.CollectAndCount(metrics.OpenTickets); n != known {
+		t.Errorf("OpenTickets series = %d, want %d after the unknown pair emptied", n, known)
+	}
+}
+
+// openTicketsValue returns the exported OpenTickets value for one series,
+// 0 when the series is not exported.
+func openTicketsValue(status, source string) float64 {
+	v, _ := metrics.OpenTickets.Value(status, source)
+	return v
 }
 
 // resolveCapture is an httptest server standing in for mctl-api. It records the
